@@ -29,6 +29,17 @@
   width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid var(--line);
   color: #06121F; font-weight: 800; font-size: 13.5px;
 }
+.nav-bell {
+  position: relative; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--muted); border: 1px solid var(--line); text-decoration: none; transition: color .2s, background .2s;
+}
+.nav-bell:hover, .nav-bell.active { color: var(--ink); background: rgba(148, 178, 214, 0.08); }
+.nav-bell svg { width: 19px; height: 19px; }
+.nav-badge {
+  position: absolute; top: -4px; right: -4px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; line-height: 19px; text-align: center; color: #fff;
+  background: var(--danger); box-shadow: 0 0 0 2px var(--bg);
+}
 .nav-avatar:hover:not(:disabled), .nav-avatar[aria-expanded="true"] { transform: none; box-shadow: 0 0 0 3px rgba(60, 214, 196, 0.35); }
 .nav-login {
   padding: 9px 18px; border-radius: 999px; font-weight: 700; font-size: 14.5px; text-decoration: none;
@@ -58,6 +69,14 @@
 .nav-burger { display: none; width: 40px; height: 40px; padding: 0; border-radius: 12px; border: 1px solid var(--line); background: transparent; }
 .nav-burger:hover:not(:disabled) { transform: none; box-shadow: none; background: rgba(148, 178, 214, 0.08); }
 .nav-burger span { display: block; width: 16px; height: 1.5px; background: var(--ink); margin: 4px auto; border-radius: 2px; }
+
+/* Laptop widths: six links + bell + avatar only fit with tighter spacing */
+.nav-links a { white-space: nowrap; }
+@media (max-width: 1100px) {
+  .nav { gap: 14px; }
+  .nav-links a { padding: 9px 9px; font-size: 14px; }
+  .nav-links a::after { left: 9px; right: 9px; }
+}
 
 @media (max-width: 900px) {
   .nav { gap: 10px; justify-content: space-between; }

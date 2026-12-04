@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from .db import connect
 from .main import app  # noqa: F401  (importing creates any missing tables)
+from .routers.alerts import check_recent
 
 NOW = datetime.now(timezone.utc)
 
@@ -127,9 +128,10 @@ def main():
         )
 
     db.commit()
+    alerts = check_recent(db)  # the same alerts owners would have got as these were reported
     db.close()
     print(f"Removed {deleted} old demo accounts. Added {len(SCOOTERS)} scooters "
-          f"({sum(1 for s in SCOOTERS if s[-1])} stolen) and {len(SIGHTINGS)} sightings.")
+          f"({sum(1 for s in SCOOTERS if s[-1])} stolen), {len(SIGHTINGS)} sightings and {alerts} alerts.")
     print("Open the Matches page to see the ranking.")
 
 

@@ -1,0 +1,73 @@
+/* Match alerts: the alerts page, the "This is mine / Not mine" buttons and the stolen form. */
+
+/* --- Alerts page --- */
+.al-page { max-width: 760px; margin: 0 auto; }
+.al-head { margin-bottom: 22px; }
+.al-eyebrow { font-size: 12px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); }
+.al-head h1 { margin: 6px 0 8px; }
+.al-head p { margin: 0; line-height: 1.55; }
+
+.al-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 48px 20px; border: 1px dashed var(--line); border-radius: var(--radius); }
+.al-empty > span { font-size: 2.4rem; }
+.al-empty p { max-width: 420px; margin: 0; }
+
+.al-list { display: flex; flex-direction: column; gap: 14px; }
+.al-card {
+  display: flex; gap: 16px; padding: 16px; border-radius: var(--radius);
+  background: var(--card); border: 1px solid var(--line);
+}
+.al-card.new { border-color: rgba(60, 214, 196, 0.55); box-shadow: 0 0 0 3px rgba(60, 214, 196, 0.08); }
+.al-card.done { opacity: 0.75; }
+
+.al-photo { position: relative; flex: none; width: 112px; height: 112px; border-radius: 12px; overflow: hidden; display: grid; place-items: center; font-size: 2rem; border: 1px solid var(--line); }
+.al-photo img { width: 100%; height: 100%; object-fit: cover; }
+.al-photo span { position: absolute; right: 6px; bottom: 6px; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--ink); background: rgba(10, 17, 30, 0.75); }
+
+.al-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.al-top { display: flex; align-items: flex-start; gap: 12px; }
+.al-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.al-title b { font-size: 16.5px; }
+.al-score {
+  flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent-ink); background: var(--accent);
+}
+.al-score.serial { background: var(--success); }
+.al-new { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; color: var(--accent-ink); background: var(--accent); }
+.al-said { margin: 0; font-size: 14.5px; overflow-wrap: anywhere; }
+
+/* --- "This is mine" / "Not mine" --- */
+.ma { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+.ma-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ma-btn, a.ma-btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px;
+  font-size: 14px; font-weight: 700; text-decoration: none; border: 1px solid transparent;
+  background: var(--accent); color: var(--accent-ink);
+}
+.ma-btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+.ma-btn.ghost:hover { border-color: rgba(60, 214, 196, 0.45); }
+a.ma-btn:hover { transform: translateY(-1px); }
+.ma-mine { padding: 12px 14px; border-radius: 12px; background: rgba(61, 214, 140, 0.08); border: 1px solid rgba(61, 214, 140, 0.35); }
+.ma-thanks { margin: 0; font-size: 14px; line-height: 1.5; }
+.ma-thanks b { color: var(--success); }
+.ma-done { font-size: 14px; font-weight: 600; color: var(--success); }
+.ma-undo { font-size: 13.5px; margin-left: auto; }
+.ma-hidden { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+
+/* --- Mark as stolen --- */
+.sf { display: flex; flex-direction: column; gap: 18px; padding: 18px; border-radius: var(--radius); background: var(--card); border: 1px solid rgba(229, 72, 77, 0.5); }
+.sf h2 { margin: 0 0 6px; font-size: 20px; }
+.sf p { margin: 0; line-height: 1.5; }
+.sf-field { display: flex; flex-direction: column; gap: 8px; }
+.sf-label { font-weight: 700; }
+.sf-map { height: 240px; border-radius: 12px; border: 1px solid var(--line); }
+.sf-loc { font-size: 14px; }
+.sf-radio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; cursor: pointer; }
+.sf-radio input[type="datetime-local"] { width: auto; padding: 8px 10px; }
+.sf-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+@media (max-width: 600px) {
+  .al-card { flex-direction: column; }
+  .al-photo { width: 100%; height: 180px; }
+  .al-photo.swatch { height: 72px; }  /* only demo data has no photos */
+  .ma-undo { margin-left: 0; }
+}

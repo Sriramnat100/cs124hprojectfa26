@@ -32,6 +32,8 @@ Sign up with any `@illinois.edu` email. Nothing is actually emailed; it's just a
 
 After the first time, you only need `source .venv/bin/activate` + `uvicorn ...` and `npm run dev`.
 
+**Testing the matching:** from `backend/` run `python -m app.match_eval`. It scores test reports whose right answers are known (the demo data plus a made-up campus) and shows, for each alert level, how many true matches would alert and how many wrong alerts owners would get. Run it before and after changing `app/matching.py` to see if the change helped. It doesn't touch the database.
+
 ## Who works where
 
 Each feature has its own files, so you shouldn't need to edit the same files.
