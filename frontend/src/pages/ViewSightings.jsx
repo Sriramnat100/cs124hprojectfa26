@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
 import { loadSettings } from "../settings.js";
@@ -10,6 +10,7 @@ import "../sighting/sighting.css";
 
 // View sightings: everyone's sightings on a map, with filters and a list.
 // The backend never sends who reported a sighting; `mine` marks your own (blue pins).
+// ?sighting=12 (from an alert's "View on map") opens that sighting's pin.
 
 const TIME_RANGES = [
   { value: "1", label: "Last 24 hours" },
@@ -20,7 +21,10 @@ const TIME_RANGES = [
 
 export default function ViewSightings() {
   const { user } = useAuth();
-  const [days, setDays] = useState(() => loadSettings(user).mapRange || "7"); // default from Settings
+  const [params] = useSearchParams();
+  const focusId = Number(params.get("sighting")) || null;
+  // Default from Settings; "all time" when opening one sighting, so it's surely on the map.
+  const [days, setDays] = useState(() => (focusId ? "all" : loadSettings(user).mapRange || "7"));
   const [brand, setBrand] = useState("");
   const [color, setColor] = useState("");
   const [landmark, setLandmark] = useState("");
@@ -46,6 +50,16 @@ export default function ViewSightings() {
   useEffect(() => {
     if (selected.from === "map") listItems.current.get(selected.id)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [selected]);
+
+  // Opened from an alert: once the pins are on the map (and the first zoom-to-fit is done), open that one.
+  useEffect(() => {
+    if (!focusId || !all?.some((s) => s.id === focusId)) return;
+    const timer = setTimeout(() => {
+      setSelected({ id: focusId, from: "list" });
+      listItems.current.get(focusId)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [focusId, all]);
 
   const select = (id, from) => setSelected({ id, from });
   const filtersOn = brand || color || landmark;

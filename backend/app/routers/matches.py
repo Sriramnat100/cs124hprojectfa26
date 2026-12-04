@@ -1,24 +1,26 @@
-"""Feature 3 (draft): rank sightings against every stolen scooter.
+"""Feature 3: rank sightings against the logged-in owner's stolen scooters.
 
-DRAFT / DEMO: this shows every stolen scooter to every logged-in user so we
-can play with the ranking. The real version should only show owners their
-own scooters' matches (and alert them).
+Owners only see their own scooters here. Sightings come from everyone, but
+without who reported them or the serial the spotter typed, like the sightings map.
+Words are weighed over every stolen scooter, so each score is exactly the one in
+the owner's alerts (routers/alerts.py). Sightings the owner said aren't theirs
+are left out; ones they confirmed come back with verdict "mine".
 """
 
-import json
 import sqlite3
 
 from fastapi import APIRouter, Depends
 
 from ..auth import get_current_user
 from ..db import get_db
-from ..matching import rank
+from ..matching import build_index, rank
+from .alerts import load_sightings, load_stolen
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
 
 def init_tables():
-    pass  # no tables of its own: it reads scooters and sightings
+    pass  # no tables of its own: it reads scooters, sightings and match_feedback
 
 
 def photos(db, table, key, owner_id, url_prefix):
@@ -27,22 +29,38 @@ def photos(db, table, key, owner_id, url_prefix):
 
 
 @router.get("")
-def all_matches(user=Depends(get_current_user), db: sqlite3.Connection = Depends(get_db)):
-    scooters = []
-    for row in db.execute(
-        "SELECT s.*, u.email AS owner_email FROM scooters s JOIN users u ON u.id = s.owner_id "
-        "WHERE s.status = 'stolen' ORDER BY s.stolen_at DESC"
-    ):
-        scooter = dict(row)
-        scooter["mine"] = scooter["owner_id"] == user["id"]
-        scooter["photos"] = photos(db, "scooter_photos", "scooter_id", row["id"], "/scooters/photos")
-        scooters.append(scooter)
+def my_matches(user=Depends(get_current_user), db: sqlite3.Connection = Depends(get_db)):
+    stolen = load_stolen(db)
+    scooters = sorted((s for s in stolen if s["owner_id"] == user["id"]), key=lambda s: s["stolen_at"] or "", reverse=True)
+    for scooter in scooters:
+        scooter["photos"] = photos(db, "scooter_photos", "scooter_id", scooter["id"], "/scooters/photos")
 
-    sightings = []
-    for row in db.execute("SELECT * FROM sightings ORDER BY seen_at DESC"):
-        sighting = dict(row)
-        sighting["features"] = json.loads(sighting["features"] or "[]")
-        sighting["photos"] = photos(db, "sighting_photos", "sighting_id", row["id"], "/sightings/photos")
-        sightings.append(sighting)
+    sightings = load_sightings(db, "ORDER BY seen_at DESC")
+    for sighting in sightings:
+        sighting["photos"] = photos(db, "sighting_photos", "sighting_id", sighting["id"], "/sightings/photos")
+    index = build_index(stolen, sightings)
 
-    return {"total_sightings": len(sightings), "results": rank(scooters, sightings)}
+    answers = {
+        (row["scooter_id"], row["sighting_id"]): row["verdict"]
+        for row in db.execute(
+            "SELECT f.scooter_id, f.sighting_id, f.verdict FROM match_feedback f "
+            "JOIN scooters s ON s.id = f.scooter_id WHERE s.owner_id = ?",
+            (user["id"],),
+        )
+    }
+    # Your own reports aren't evidence about your own scooter.
+    others = [s for s in sightings if s["reporter_id"] != user["id"]]
+    results = []
+    for result in rank(scooters, others, index):
+        matches = []
+        for match in result["matches"]:
+            verdict = answers.get((result["scooter"]["id"], match["sighting"]["id"]))
+            if verdict != "not_mine":
+                matches.append({**match, "verdict": verdict})
+        results.append({"scooter": result["scooter"], "matches": matches})
+
+    # Matching needed these, but owners shouldn't learn who reported a sighting,
+    # or a serial number the spotter read off some other scooter.
+    for sighting in others:
+        del sighting["reporter_id"], sighting["serial_number"]
+    return {"total_sightings": len(others), "results": results}

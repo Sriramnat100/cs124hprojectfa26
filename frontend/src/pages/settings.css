@@ -23,7 +23,7 @@
 .st-row > span { display: flex; flex-direction: column; gap: 2px; }
 .st-row b { font-size: 15px; }
 .st-row small { color: var(--muted); font-size: 13.5px; }
-.st-row select { min-width: 170px; }
+.st-row select { min-width: 170px; flex: none; }
 
 /* A real checkbox, styled as a switch */
 .st-switch { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 26px; padding: 0; border-radius: 999px; background: rgba(148,178,214,0.18); position: relative; cursor: pointer; border: 0; transition: background .25s; }

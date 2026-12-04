@@ -1,29 +1,40 @@
-"""Feature 3 (draft): score how likely a sighting is a given stolen scooter.
+"""Feature 3: score how likely a sighting is a given stolen scooter.
 
 Deliberately simple and free (no APIs, no ML libraries):
 
-1. Serial number: if the stolen scooter's serial appears in the sighting's
-   notes (ignoring dashes, spaces and case), it's a "serial" match and always
-   ranks first.
-2. Otherwise a 0-99 score from three parts:
-   - brand:  +25 same, -20 different, 0 if the spotter wasn't sure
-   - color:  +25 same, -20 different, 0 if the spotter wasn't sure
-   - text:   up to +50 for how similar the descriptions are. Both sides are
-             turned into words (owner's marks/model vs. spotter's features/notes),
+1. Serial number: if the stolen scooter's serial appears in the serial the
+   spotter typed or in their notes (ignoring dashes, spaces and case), it's a
+   "serial" match and always ranks first.
+2. Otherwise a 0-99 score from five parts:
+   - brand:  +BRAND_POINTS same, -20 different, 0 if the spotter wasn't sure
+   - color:  +COLOR_POINTS same, -20 different, 0 if the spotter wasn't sure
+   - text:   up to +TEXT_POINTS for how similar the descriptions are. Both sides
+             are turned into words (owner's marks/model vs. spotter's features/notes),
              synonyms are merged ("decal" -> "sticker"), and we compare them
              with TF-IDF cosine similarity, so rare words like "duck" count
              more than common ones like "scooter". That's averaged with the
              share of the owner's details the spotter mentioned.
-   - time:   -15 if the sighting happened before the scooter was reported stolen
+   - place:  up to +PLACE_POINTS when it's seen near where the owner says it was
+             stolen, halving for every PLACE_HALF_KM farther (never below 1, since
+             stolen scooters get ridden away). Half the points if there's no pin.
+   - time:   up to +TIME_POINTS when it's seen soon after the theft, halving every
+             TIME_HALF_HOURS. -15 instead if it was seen before it was stolen.
+
+python -m app.match_eval measures how well these weights work; run it after changing them.
 """
 
 import math
 import re
 from collections import Counter
+from datetime import datetime, timezone
 
-BRAND_POINTS = 25
-COLOR_POINTS = 25
-TEXT_POINTS = 50
+BRAND_POINTS = 20
+COLOR_POINTS = 20
+TEXT_POINTS = 40
+PLACE_POINTS = 10
+PLACE_HALF_KM = 1.0
+TIME_POINTS = 10
+TIME_HALF_HOURS = 48
 MISMATCH_PENALTY = 20
 BEFORE_STOLEN_PENALTY = 15
 
@@ -102,25 +113,75 @@ class TextIndex:
         return dot / (math.sqrt(sum(v * v for v in a.values())) * math.sqrt(sum(v * v for v in b.values())))
 
 
+def build_index(scooters, sightings):
+    return TextIndex([scooter_text(s) for s in scooters] + [sighting_text(s) for s in sightings])
+
+
+# --- place and time ----------------------------------------------------------
+
+def to_utc(text):
+    """Both "2026-10-17 18:00:00" (SQLite, UTC) and ISO times like "2026-10-17T18:00:00+00:00"."""
+    when = datetime.fromisoformat(text.replace(" ", "T").replace("Z", "+00:00"))
+    return when.astimezone(timezone.utc) if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def hours_after_theft(scooter, sighting):
+    """Hours from the theft to the sighting (negative = seen before it was stolen), or None if unknown."""
+    if not scooter.get("stolen_at") or not sighting.get("seen_at"):
+        return None
+    return (to_utc(sighting["seen_at"]) - to_utc(scooter["stolen_at"])).total_seconds() / 3600
+
+
+def seen_before_theft(scooter, sighting):
+    hours = hours_after_theft(scooter, sighting)
+    return hours is not None and hours < 0
+
+
+def km_between(lat1, lng1, lat2, lng2):
+    """Straight-line distance. Flat-map math is plenty for one campus."""
+    north = (lat2 - lat1) * 111.32
+    east = (lng2 - lng1) * 111.32 * math.cos(math.radians((lat1 + lat2) / 2))
+    return math.hypot(north, east)
+
+
+def place_reason(km):
+    if km < 0.05:
+        return "Seen right where it was stolen"
+    distance = f"{round(km * 20) * 50} m" if km < 1 else f"{km:.1f} km"
+    return f"Seen {distance} from where it was stolen"
+
+
+def hours_text(hours):
+    if hours < 1:
+        return "within an hour"
+    if hours < 48:
+        return f"{round(hours)} h"
+    return f"{round(hours / 24)} days"
+
+
+# --- scoring -----------------------------------------------------------------
+
 def compare(scooter, sighting, index):
     """Return {score, tier, reasons, shared_words} for one stolen scooter vs one sighting."""
     reasons = []
 
     serial = normalize_serial(scooter.get("serial_number"))
-    if len(serial) >= 5 and serial in normalize_serial(sighting.get("notes")):
+    # Checked separately so the end of one field and the start of the other can't combine into a serial.
+    seen = [normalize_serial(sighting.get(field)) for field in ("serial_number", "notes")]
+    if len(serial) >= 5 and any(serial in text for text in seen):
         return {"score": 100, "tier": "serial", "reasons": ["Serial number matches"], "shared_words": []}
 
     score = 0
     for field, points, label in (("brand", BRAND_POINTS, "brand"), ("color", COLOR_POINTS, "color")):
-        seen = sighting.get(field)
-        if not seen or seen == "unsure":
+        said = sighting.get(field)
+        if not said or said == "unsure":
             reasons.append(f"Spotter wasn't sure of the {label}")
-        elif seen == scooter[field]:
+        elif said == scooter[field]:
             score += points
             reasons.append(f"Same {label}")
         else:
             score -= MISMATCH_PENALTY
-            reasons.append(f"Different {label} ({seen})")
+            reasons.append(f"Different {label} ({said})")
 
     a, b = index.vector(scooter_text(scooter)), index.vector(sighting_text(sighting))
     shared = sorted(a.keys() & b.keys(), key=lambda w: -index.idf.get(w, 0))
@@ -132,19 +193,33 @@ def compare(scooter, sighting, index):
         score += round(similarity * TEXT_POINTS)
         reasons.append(f"Description {round(similarity * 100)}% similar")
 
-    stolen_at, seen_at = scooter.get("stolen_at"), sighting.get("seen_at")
-    if stolen_at and seen_at and seen_at[:19].replace("T", " ") < stolen_at[:19]:
+    if scooter.get("stolen_lat") is not None and sighting.get("lat") is not None:
+        km = km_between(scooter["stolen_lat"], scooter["stolen_lng"], sighting["lat"], sighting["lng"])
+        score += max(1, round(PLACE_POINTS * 0.5 ** (km / PLACE_HALF_KM)))
+        reasons.append(place_reason(km))
+    else:
+        score += round(PLACE_POINTS / 2)  # no pin: don't punish owners who weren't sure where
+
+    hours = hours_after_theft(scooter, sighting)
+    if hours is not None and hours < 0:
         score -= BEFORE_STOLEN_PENALTY
         reasons.append("Seen before it was reported stolen")
+    elif hours is not None:
+        score += round(TIME_POINTS * 0.5 ** (hours / TIME_HALF_HOURS))
+        reasons.append(f"Seen {hours_text(hours)} after it was stolen")
 
     score = max(0, min(99, score))
     tier = next(name for cutoff, name in TIERS if score >= cutoff)
     return {"score": score, "tier": tier, "reasons": reasons, "shared_words": shared}
 
 
-def rank(scooters, sightings):
-    """For each stolen scooter, every sighting ranked best first (serial matches on top)."""
-    index = TextIndex([scooter_text(s) for s in scooters] + [sighting_text(s) for s in sightings])
+def rank(scooters, sightings, index=None):
+    """For each stolen scooter, every sighting ranked best first (serial matches on top).
+
+    Pass `index` (from build_index) to weigh words over a bigger set than these scooters,
+    so the same pair always gets the same score on every page and in alerts.
+    """
+    index = index or build_index(scooters, sightings)
     results = []
     for scooter in scooters:
         matches = [{"sighting": s, **compare(scooter, s, index)} for s in sightings]

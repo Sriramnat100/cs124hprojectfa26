@@ -1,12 +1,15 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { api } from "../api.js";
+import { alertsChanged } from "../alerts/useUnreadAlerts.js";
 import { useAuth } from "../AuthContext.jsx";
 import Avatar from "../components/Avatar.jsx";
 import { usePoints } from "../cosmetics.js";
 import { AVATAR_COLORS, initialsFor, loadSettings, saveSettings } from "../settings.js";
 import "./settings.css";
 
-// Settings: UI only. Everything here is saved in this browser, nothing goes to the backend.
+// Settings. Match alerts are saved to your account (the backend needs them when a report comes in);
+// everything else is UI only and saved in this browser.
 export default function Settings() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -14,15 +17,39 @@ export default function Settings() {
   const [saved, setSaved] = useState(false);
   const points = usePoints(user);
   const savedTimer = useRef(0);
+  const [alerts, setAlerts] = useState(null); // { level, levels } from the backend
+  const [alertError, setAlertError] = useState("");
+
+  useEffect(() => {
+    api("/notifications/settings").then(setAlerts).catch((err) => setAlertError(err.message));
+  }, []);
+
+  const flashSaved = () => {
+    setSaved(true);
+    clearTimeout(savedTimer.current);
+    savedTimer.current = setTimeout(() => setSaved(false), 1600);
+  };
 
   const update = (changes) => {
     const next = { ...s, ...changes };
     setS(next);
     saveSettings(user, next);
-    setSaved(true);
-    clearTimeout(savedTimer.current);
-    savedTimer.current = setTimeout(() => setSaved(false), 1600);
+    flashSaved();
   };
+
+  async function setAlertLevel(level) {
+    const before = alerts;
+    setAlerts({ ...alerts, level });
+    setAlertError("");
+    try {
+      setAlerts(await api("/notifications/settings", { method: "PUT", body: { level } }));
+      flashSaved();
+      alertsChanged(); // a more sensitive level can turn up alerts from the last week
+    } catch (err) {
+      setAlerts(before);
+      setAlertError(err.message);
+    }
+  }
 
   return (
     <main className="page st-page">
@@ -30,7 +57,7 @@ export default function Settings() {
         <div>
           <span className="st-eyebrow">Settings</span>
           <h1>Your preferences</h1>
-          <p className="muted">Saved on this device only.</p>
+          <p className="muted">Match alerts are saved to your account. Everything else is saved on this device.</p>
         </div>
         <span className={`st-saved ${saved ? "show" : ""}`} role="status">✓ Saved</span>
       </header>
@@ -77,8 +104,22 @@ export default function Settings() {
             <option value="all">All time</option>
           </select>
         </label>
-        <Toggle label="Match alerts" hint="Tell me when a sighting looks like my stolen scooter. (Alerts are coming soon.)"
-          checked={s.notifyMatches} onChange={(v) => update({ notifyMatches: v })} />
+        <label className="st-row">
+          <span>
+            <b>Match alerts</b>
+            <small>
+              How sure a report should be before the 🔔 tells you it might be your stolen scooter.
+              Higher means fewer alerts, but you might miss one. <Link to="/notifications">See your alerts</Link>
+            </small>
+            {alertError && <small className="error">{alertError}</small>}
+          </span>
+          <select value={alerts?.level ?? ""} disabled={!alerts} onChange={(e) => setAlertLevel(e.target.value)}>
+            {!alerts && <option value="">Loading…</option>}
+            {alerts?.levels.map((l) => (
+              <option key={l.value} value={l.value}>{l.min_score === null ? l.label : `${l.label} (${l.min_score}+)`}</option>
+            ))}
+          </select>
+        </label>
         <Toggle label="Weekly campus summary" hint="A short recap of sightings near you. (Coming soon.)"
           checked={s.notifyWeekly} onChange={(v) => update({ notifyWeekly: v })} />
       </section>

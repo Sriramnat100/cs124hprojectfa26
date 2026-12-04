@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api.js";
+import StolenForm from "../alerts/StolenForm.jsx";
 import { label } from "../scooterOptions.js";
+import { nearestLandmark } from "../sighting/helpers.js";
 import { StatusBadge } from "./MyScooters.jsx";
 import "./scooters.css";
 
 // Feature 1: one scooter's photos and details, plus the Mark stolen / recovered button.
+// Marking it stolen asks where and when you last saw it (both optional), which helps matching.
 export default function ScooterDetail() {
   const { id } = useParams();
   const [scooter, setScooter] = useState(null);
@@ -19,12 +22,13 @@ export default function ScooterDetail() {
     api(`/scooters/${id}`).then(setScooter).catch((err) => setError(err.message));
   }, [id]);
 
-  async function setStolen(stolen) {
-    setConfirming(false);
+  // `details` = { lat, lng, last_seen } from the stolen form; nothing when marking it recovered.
+  async function setStolen(stolen, details) {
     setBusy(true);
     setError("");
     try {
-      setScooter(await api(`/scooters/${id}/${stolen ? "stolen" : "recovered"}`, { method: "POST" }));
+      setScooter(await api(`/scooters/${id}/${stolen ? "stolen" : "recovered"}`, { method: "POST", body: details }));
+      setConfirming(false);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -66,21 +70,20 @@ export default function ScooterDetail() {
         <dt>Serial number</dt><dd>{scooter.serial_number || "—"}</dd>
         <dt>Marks</dt><dd>{scooter.marks || "—"}</dd>
         <dt>Registered</dt><dd>{formatDate(scooter.created_at)}</dd>
-        {stolen && <><dt>Reported stolen</dt><dd>{formatDate(scooter.stolen_at)}</dd></>}
+        {stolen && <><dt>Last seen</dt><dd>{formatDate(scooter.stolen_at)}{lastSeenPlace(scooter)}</dd></>}
       </dl>
 
       {error && <p className="error">{error}</p>}
       <div className="actions">
         {stolen ? (
-          <button className="secondary" onClick={() => setStolen(false)} disabled={busy}>
-            ✅ Mark as recovered
-          </button>
+          <>
+            <Link to="/matches" className="button">🔎 See possible matches</Link>
+            <button className="secondary" onClick={() => setStolen(false)} disabled={busy}>
+              ✅ Mark as recovered
+            </button>
+          </>
         ) : confirming ? (
-          <div className="confirm">
-            <p>Mark this scooter as stolen? New sightings will be checked against it.</p>
-            <button className="danger" onClick={() => setStolen(true)} disabled={busy}>Yes, it's stolen</button>
-            <button className="secondary" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
-          </div>
+          <StolenForm busy={busy} onSubmit={(details) => setStolen(true, details)} onCancel={() => setConfirming(false)} />
         ) : (
           <button className="danger" onClick={() => setConfirming(true)} disabled={busy}>
             🚨 Mark as stolen
@@ -90,6 +93,13 @@ export default function ScooterDetail() {
       </div>
     </main>
   );
+}
+
+// " · near Grainger" if the owner dropped a pin when marking it stolen.
+function lastSeenPlace(scooter) {
+  if (scooter.stolen_lat == null || scooter.stolen_lng == null) return null;
+  const near = nearestLandmark({ lat: scooter.stolen_lat, lng: scooter.stolen_lng }, 300);
+  return near ? ` · near ${near}` : " · at a pinned spot";
 }
 
 // SQLite stores UTC as "2026-10-17 18:30:00".

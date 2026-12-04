@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 
 from ..auth import get_current_user
 from ..db import connect, get_db, run_schema
+from .alerts import on_new_sighting
 from .points import balance
 
 router = APIRouter(prefix="/sightings", tags=["sightings"])
@@ -188,6 +189,7 @@ async def create_sighting(
             (sighting_id, filename, label, position),
         )
     db.commit()
+    on_new_sighting(db, sighting_id)  # alert owners of stolen scooters it looks like
 
     row = db.execute("SELECT * FROM sightings WHERE id = ?", (sighting_id,)).fetchone()
     return {"sighting": to_dict(db, row), "points": points_for(db, user["id"])}

@@ -2,10 +2,12 @@
 
 Owners register a scooter with its details and 2+ photos, then mark it
 stolen (or recovered). Matching (Feature 3) only looks at stolen scooters.
+When marking it stolen, owners can say where and when they last saw it.
 """
 
 import secrets
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -13,7 +15,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..auth import get_current_user
-from ..db import get_db, run_schema
+from ..db import connect, get_db, run_schema
+from .alerts import on_scooter_stolen
 from .sightings import BRANDS as SIGHTING_BRANDS, COLORS as SIGHTING_COLORS
 
 # Same lists as sightings, so matching can compare them exactly.
@@ -27,6 +30,7 @@ router = APIRouter(prefix="/scooters", tags=["scooters"])
 UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "uploads" / "scooters"
 
 MIN_PHOTOS = 2
+MAX_LAST_SEEN_DAYS = 30  # "when did you last see it?" can go back this far
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 PHOTO_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heic": ".heic"}
 
@@ -55,6 +59,21 @@ def init_tables():
             filename   TEXT NOT NULL UNIQUE
         );
     """)
+    add_missing_columns()
+
+
+def add_missing_columns():
+    """CREATE TABLE IF NOT EXISTS won't change a table that already exists, so databases
+    made before these columns were added get them here. Safe to run on every startup."""
+    conn = connect()
+    try:
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(scooters)")}
+        for column in ("stolen_lat", "stolen_lng"):  # where the owner last saw it (optional)
+            if column not in existing:
+                conn.execute(f"ALTER TABLE scooters ADD COLUMN {column} REAL")
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # --- helpers ---------------------------------------------------------------
@@ -188,20 +207,58 @@ def edit_scooter(
     return to_dict(db, get_own_scooter(db, scooter_id, user))
 
 
+class StolenDetails(BaseModel):
+    lat: float | None = None  # where they last saw it; both empty if they're not sure
+    lng: float | None = None
+    last_seen: str = ""       # ISO time they last saw it; empty means "just now"
+
+
+def parse_last_seen(text):
+    """Stored like CURRENT_TIMESTAMP (UTC "2026-10-17 18:30:00"), since matching compares it with seen_at."""
+    now = datetime.now(timezone.utc)
+    if not text:
+        when = now
+    else:
+        try:
+            when = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(400, "last_seen must be a date and time")
+        when = when.astimezone(timezone.utc) if when.tzinfo else when.replace(tzinfo=timezone.utc)
+        if when > now + timedelta(minutes=5):
+            raise HTTPException(400, "That time hasn't happened yet")
+        if when < now - timedelta(days=MAX_LAST_SEEN_DAYS):
+            raise HTTPException(400, f"Please pick a time in the last {MAX_LAST_SEEN_DAYS} days")
+    return when.strftime("%Y-%m-%d %H:%M:%S")
+
+
 @router.post("/{scooter_id}/stolen")
-def mark_stolen(scooter_id: int, user=Depends(get_current_user), db: sqlite3.Connection = Depends(get_db)):
+def mark_stolen(
+    scooter_id: int,
+    details: StolenDetails | None = None,
+    user=Depends(get_current_user),
+    db: sqlite3.Connection = Depends(get_db),
+):
     get_own_scooter(db, scooter_id, user)
+    details = details or StolenDetails()
+    pinned = details.lat is not None and details.lng is not None
+    if pinned and not (-90 <= details.lat <= 90 and -180 <= details.lng <= 180):
+        raise HTTPException(400, "That location isn't valid")
     db.execute(
-        "UPDATE scooters SET status = 'stolen', stolen_at = CURRENT_TIMESTAMP WHERE id = ? AND status != 'stolen'",
-        (scooter_id,),
+        "UPDATE scooters SET status = 'stolen', stolen_at = ?, stolen_lat = ?, stolen_lng = ? "
+        "WHERE id = ? AND status != 'stolen'",
+        (parse_last_seen(details.last_seen), details.lat if pinned else None, details.lng if pinned else None, scooter_id),
     )
     db.commit()
+    on_scooter_stolen(db, scooter_id)  # alert the owner about matching reports from the last week
     return to_dict(db, get_own_scooter(db, scooter_id, user))
 
 
 @router.post("/{scooter_id}/recovered")
 def mark_recovered(scooter_id: int, user=Depends(get_current_user), db: sqlite3.Connection = Depends(get_db)):
     get_own_scooter(db, scooter_id, user)
-    db.execute("UPDATE scooters SET status = 'registered', stolen_at = NULL WHERE id = ?", (scooter_id,))
+    db.execute(
+        "UPDATE scooters SET status = 'registered', stolen_at = NULL, stolen_lat = NULL, stolen_lng = NULL WHERE id = ?",
+        (scooter_id,),
+    )
     db.commit()
     return to_dict(db, get_own_scooter(db, scooter_id, user))

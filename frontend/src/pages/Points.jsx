@@ -121,6 +121,13 @@ export default function Points() {
                 ? <span className="pc-done">✓ Earned</span>
                 : <Link to="/register-scooter" className="pc-action">Set up</Link>}
             </li>
+            <li>
+              <span className="pc-earn-icon" aria-hidden="true">🔎</span>
+              <div>
+                <b>Spot a stolen scooter</b>
+                <small className="muted">+{me.confirm_bonus} when the owner confirms your report was their scooter · {me.week_confirmed} this week</small>
+              </div>
+            </li>
           </ul>
         </section>
       )}

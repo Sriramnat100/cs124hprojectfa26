@@ -7,7 +7,6 @@ export const DEFAULT_SETTINGS = {
   avatarColor: "teal",
   reduceMotion: false,
   mapRange: "7",
-  notifyMatches: true,
   notifyWeekly: false,
 };
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useUnreadAlerts } from "../alerts/useUnreadAlerts.js";
 import { useAuth } from "../AuthContext.jsx";
 import { avatarClass, avatarStyle, usePoints } from "../cosmetics.js";
 import { AVATAR_COLORS, initialsFor, useSettings } from "../settings.js";
@@ -14,6 +15,7 @@ export default function NavBar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
   const points = usePoints(user);
+  const unread = useUnreadAlerts(user);
   const menuRef = useRef(null);
 
   // Close menus when the page changes, on outside clicks, and on Escape.
@@ -54,6 +56,17 @@ export default function NavBar() {
         </button>
         {user ? (
           <>
+            <Link
+              to="/notifications"
+              className={`nav-bell ${pathname === "/notifications" ? "active" : ""}`}
+              aria-label={unread ? `Alerts, ${unread} new` : "Alerts"}
+              title="Alerts about your stolen scooter"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+              </svg>
+              {unread > 0 && <span className="nav-badge">{unread > 9 ? "9+" : unread}</span>}
+            </Link>
             <button
               type="button"
               className={`nav-avatar ${avatarClass(points?.frame)}`}
@@ -75,6 +88,7 @@ export default function NavBar() {
                   </Link>
                 )}
               </div>
+              <Link to="/notifications" role="menuitem">Alerts{unread > 0 && ` (${unread} new)`}</Link>
               <Link to="/my-sightings" role="menuitem">My sightings</Link>
               <Link to="/points/shop" role="menuitem">Points shop</Link>
               <Link to="/settings" role="menuitem">Settings</Link>

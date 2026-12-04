@@ -5,6 +5,7 @@ so they can't drift out of sync.
 
   - every sighting you report:           +10
   - setting up My Scooter (one time):    +20  (registering your first scooter)
+  - a sighting the owner confirms:       +25  ("This is mine" on a match, see routers/alerts.py)
 
 The competition starts over every Monday at midnight, campus time: the
 leaderboard only counts points earned this week, and last week's top 3 stay
@@ -25,20 +26,28 @@ router = APIRouter(prefix="/points", tags=["points"])
 
 POINTS_PER_SIGHTING = 10
 SCOOTER_SETUP_BONUS = 20
+CONFIRMED_SIGHTING_BONUS = 25
 LEADERBOARD_SIZE = 50
 CAMPUS_TZ = ZoneInfo("America/Chicago")
 ALL_TIME = ("0000-01-01 00:00:00", "9999-12-31 23:59:59")
 
-# One row per user: sightings and scooter setup inside [:since, :until), plus the points they're worth.
-# Timestamps are SQLite CURRENT_TIMESTAMP text (UTC), so plain text comparison is correct.
+# One row per user: sightings, scooter setup and confirmed sightings inside [:since, :until), plus
+# the points they're worth. A confirmation counts in the week the owner answered, and never for
+# your own scooter. Timestamps are SQLite CURRENT_TIMESTAMP text (UTC), so text comparison is correct.
 SCORES_SQL = f"""
-    SELECT id, email, sightings, scooter_done,
-           sightings * {POINTS_PER_SIGHTING} + scooter_done * {SCOOTER_SETUP_BONUS} AS points
+    SELECT id, email, sightings, scooter_done, confirmed,
+           sightings * {POINTS_PER_SIGHTING} + scooter_done * {SCOOTER_SETUP_BONUS}
+             + confirmed * {CONFIRMED_SIGHTING_BONUS} AS points
     FROM (
         SELECT users.id, users.email,
                (SELECT COUNT(*) FROM sightings
                  WHERE reporter_id = users.id AND created_at >= :since AND created_at < :until) AS sightings,
-               COALESCE(first_scooter >= :since AND first_scooter < :until, 0) AS scooter_done
+               COALESCE(first_scooter >= :since AND first_scooter < :until, 0) AS scooter_done,
+               (SELECT COUNT(*) FROM match_feedback f
+                  JOIN sightings s ON s.id = f.sighting_id
+                  JOIN scooters sc ON sc.id = f.scooter_id
+                 WHERE f.verdict = 'mine' AND s.reporter_id = users.id AND sc.owner_id != users.id
+                   AND f.created_at >= :since AND f.created_at < :until) AS confirmed
         FROM users
         LEFT JOIN (SELECT owner_id, MIN(created_at) AS first_scooter FROM scooters GROUP BY owner_id)
                ON owner_id = users.id
@@ -55,7 +64,7 @@ COSMETICS_SQL = """
 
 
 def init_tables():
-    pass  # no tables of its own: it counts sightings and scooters
+    pass  # no tables of its own: it counts sightings, scooters and confirmations (match_feedback)
 
 
 # --- weeks -------------------------------------------------------------------
@@ -153,8 +162,10 @@ def me(user=Depends(get_current_user), db: sqlite3.Connection = Depends(get_db))
         "scooter_done": has_scooter,
         "background": cosmetics.get("background"),
         "frame": cosmetics.get("frame"),
+        "week_confirmed": row["confirmed"],
         "per_sighting": POINTS_PER_SIGHTING,
         "scooter_bonus": SCOOTER_SETUP_BONUS,
+        "confirm_bonus": CONFIRMED_SIGHTING_BONUS,
     }
 
 
